@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Chroma Zap</title>
+    <style>
+        /* CSS for the game */
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #121212;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        #start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(18, 18, 18, 0.98);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 10;
+        }
+
+        #start-screen h1 {
+            font-size: 56px;
+            margin: 0;
+            color: #00ffff;
+            text-shadow: 0 0 15px #00ffff;
+        }
+
+        #start-screen p {
+            font-size: 18px;
+            max-width: 80%;
+            margin: 20px 0;
+            line-height: 1.5;
+        }
+        
+        .play-button {
+            padding: 15px 40px;
+            font-size: 24px;
+            color: #121212;
+            background-color: #ffffff;
+            border: 2px solid #ffffff;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            text-transform: uppercase;
+            transition: transform 0.1s ease;
+        }
+
+        .play-button:active {
+            transform: scale(0.95);
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            border: 1px solid rgba(0, 255, 255, 0.7);
+        }
+
+        #score-board {
+            padding: 15px;
+            font-size: 24px;
+            font-weight: bold;
+            text-align: center;
+            background-color: #1a1a1a;
+            border-bottom: 1px solid rgba(0, 255, 255, 0.7);
+        }
+
+        #game-canvas {
+            flex-grow: 1;
+            background-color: #000;
+        }
+
+        #controls {
+            display: flex;
+            width: 100%;
+            height: 80px;
+        }
+
+        .control-btn {
+            flex-grow: 1;
+            border: none;
+            cursor: pointer;
+            transition: all 0.1s ease;
+        }
+
+        .control-btn:active {
+            transform: scale(0.95);
+            opacity: 0.8;
+        }
+
+        #btn-red { background-color: #ff3b30; }
+        #btn-green { background-color: #4cd964; }
+        #btn-blue { background-color: #007aff; }
+        #btn-yellow { background-color: #ffcc00; }
+        
+        #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            display: none; /* Initially hidden */
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+        
+        #game-over-screen h1 {
+            font-size: 48px;
+            margin: 0;
+            color: #ff3b30;
+        }
+
+        #final-score {
+            font-size: 28px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div id="start-screen">
+        <h1>Chroma Zap</h1>
+        <p>Tap the correct color button to zap the falling squares before they reach the bottom!</p>
+        <button id="play-button" class="play-button">Play</button>
+    </div>
+
+    <div id="game-container">
+        <div id="score-board">Score: <span id="score">0</span></div>
+        <canvas id="game-canvas"></canvas>
+        <div id="controls">
+            <button class="control-btn" id="btn-red"></button>
+            <button class="control-btn" id="btn-green"></button>
+            <button class="control-btn" id="btn-blue"></button>
+            <button class="control-btn" id="btn-yellow"></button>
+        </div>
+        <div id="game-over-screen">
+            <h1>Game Over</h1>
+            <p id="final-score">Your Score: 0</p>
+            <button id="restart-button" class="play-button">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        // JavaScript for the game logic
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        
+        const startScreen = document.getElementById('start-screen');
+        const playButton = document.getElementById('play-button');
+        
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const finalScoreEl = document.getElementById('final-score');
+        const restartButton = document.getElementById('restart-button');
+        
+        let score;
+        let fallingObjects;
+        let gameSpeed;
+        let gameOver;
+        let spawnTimer;
+        let animationFrameId;
+
+        const colors = ['#ff3b30', '#4cd964', '#007aff', '#ffcc00'];
+        const colorMap = {
+            'btn-red': '#ff3b30',
+            'btn-green': '#4cd964',
+            'btn-blue': '#007aff',
+            'btn-yellow': '#ffcc00'
+        };
+        const objectSize = 40;
+
+        function resizeCanvas() {
+            canvas.width = canvas.parentElement.clientWidth;
+            canvas.height = canvas.parentElement.clientHeight - document.getElementById('score-board').offsetHeight - document.getElementById('controls').offsetHeight;
+        }
+
+        class FallingObject {
+            constructor(x, y, color, speed) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.speed = speed;
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, objectSize, objectSize);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+                ctx.strokeRect(this.x, this.y, objectSize, objectSize);
+            }
+
+            update() {
+                this.y += this.speed;
+            }
+        }
+        
+        function init() {
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+            }
+            score = 0;
+            gameSpeed = 2;
+            gameOver = false;
+            spawnTimer = 0;
+            fallingObjects = [];
+            scoreEl.innerText = score;
+            gameOverScreen.style.display = 'none';
+            gameLoop();
+        }
+
+        function spawnObject() {
+            const colorIndex = Math.floor(Math.random() * colors.length);
+            const color = colors[colorIndex];
+            const x = Math.random() * (canvas.width - objectSize);
+            const y = -objectSize;
+            fallingObjects.push(new FallingObject(x, y, color, gameSpeed));
+        }
+
+        function handleInput(event) {
+            if (gameOver || fallingObjects.length === 0) return;
+
+            const tappedColor = colorMap[event.target.id];
+            let zapped = false;
+            
+            for (let i = fallingObjects.length - 1; i >= 0; i--) {
+                if (fallingObjects[i].color === tappedColor) {
+                    fallingObjects.splice(i, 1);
+                    score++;
+                    scoreEl.innerText = score;
+                    
+                    if (score % 5 === 0) {
+                        gameSpeed += 0.2;
+                    }
+                    zapped = true;
+                    break;
+                }
+            }
+
+            if (!zapped) {
+                endGame();
+            }
+        }
+        
+        function endGame() {
+            gameOver = true;
+            cancelAnimationFrame(animationFrameId);
+            finalScoreEl.innerText = 'Your Score: ' + score;
+            gameOverScreen.style.display = 'flex';
+        }
+
+        function gameLoop() {
+            if (gameOver) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            spawnTimer += gameSpeed;
+            if (spawnTimer > 100) {
+                spawnObject();
+                spawnTimer = 0;
+            }
+
+            for (let i = fallingObjects.length - 1; i >= 0; i--) {
+                let obj = fallingObjects[i];
+                obj.update();
+                obj.draw();
+
+                if (obj.y > canvas.height) {
+                    endGame();
+                }
+            }
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        // Event Listeners
+        window.addEventListener('resize', resizeCanvas);
+        
+        playButton.addEventListener('click', () => {
+            startScreen.style.display = 'none';
+            init();
+        });
+
+        document.querySelectorAll('.control-btn').forEach(button => {
+            button.addEventListener('click', handleInput);
+        });
+
+        restartButton.addEventListener('click', () => {
+            resizeCanvas();
+            init();
+        });
+
+        // Initial setup
+        resizeCanvas();
+    </script>
+</body>
+</html>
